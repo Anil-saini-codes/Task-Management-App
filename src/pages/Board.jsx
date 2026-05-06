@@ -1,6 +1,21 @@
 import { useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { AnimatePresence, motion } from "framer-motion";
+import {
+  DndContext,
+  DragOverlay,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import TaskCard from "../components/TaskCard.jsx";
 import Column from "../components/Column.jsx";
 import TaskForm from "../components/TaskForm.jsx";
@@ -54,6 +69,14 @@ const Board = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedTask, setSelectedTask] = useState(null);
   const [toast, setToast] = useState("");
+  const [activeId, setActiveId] = useState(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
 
   const combinedCount = useMemo(
     () =>
@@ -97,6 +120,29 @@ const Board = () => {
       setToast("Task removed from board.");
       window.setTimeout(() => setToast(""), 2800);
     }
+  };
+
+  const handleDragStart = (event) => {
+    setActiveId(event.active.id);
+  };
+
+  const handleDragEnd = (event) => {
+    const { active, over } = event;
+
+    if (!over) return;
+
+    const activeId = active.id;
+    const overId = over.id;
+
+    // If dropping on a column (not another task)
+    if (overId.startsWith("column-")) {
+      const newStatus = overId.replace("column-", "");
+      dispatch(moveTask({ id: activeId, status: newStatus }));
+      setToast("Task moved successfully.");
+      window.setTimeout(() => setToast(""), 2800);
+    }
+
+    setActiveId(null);
   };
 
   const handleSearch = (value) => {
@@ -205,38 +251,71 @@ const Board = () => {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {Object.entries(tasksByStatus).map(([status, tasks]) => (
-            <Column
-              key={status}
-              title={statusMeta[status].title}
-              count={tasks.length}
-              color={statusMeta[status].color}
-            >
-              {tasks.length > 0 ? (
-                <AnimatePresence mode="popLayout">
-                  {tasks.map((task) => (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+        >
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {Object.entries(tasksByStatus).map(([status, tasks]) => (
+              <Column
+                key={status}
+                id={`column-${status}`}
+                title={statusMeta[status].title}
+                count={tasks.length}
+                color={statusMeta[status].color}
+              >
+                <SortableContext
+                  items={tasks.map((task) => task.id)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  {tasks.length > 0 ? (
+                    <AnimatePresence mode="popLayout">
+                      {tasks.map((task) => (
+                        <TaskCard
+                          key={task.id}
+                          id={task.id}
+                          task={task}
+                          onEdit={openEditModal}
+                          onMove={handleMove}
+                          onDelete={handleDelete}
+                        />
+                      ))}
+                    </AnimatePresence>
+                  ) : (
+                    <div className="rounded-3xl border border-dashed border-slate-300 bg-slate-100 px-4 py-12 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
+                      {search ||
+                      filters.assignee !== "all" ||
+                      filters.priority !== "all"
+                        ? "No tasks matched your current search and filters."
+                        : "No tasks available in this stage yet."}
+                    </div>
+                  )}
+                </SortableContext>
+              </Column>
+            ))}
+          </div>
+          <DragOverlay>
+            {activeId
+              ? (() => {
+                  const activeTask = Object.values(tasksByStatus)
+                    .flat()
+                    .find((task) => task.id === activeId);
+                  return activeTask ? (
                     <TaskCard
-                      key={task.id}
-                      task={task}
-                      onEdit={openEditModal}
-                      onMove={handleMove}
-                      onDelete={handleDelete}
+                      id={activeId}
+                      task={activeTask}
+                      onEdit={() => {}}
+                      onMove={() => {}}
+                      onDelete={() => {}}
+                      isDragging
                     />
-                  ))}
-                </AnimatePresence>
-              ) : (
-                <div className="rounded-3xl border border-dashed border-slate-300 bg-slate-100 px-4 py-12 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400">
-                  {search ||
-                  filters.assignee !== "all" ||
-                  filters.priority !== "all"
-                    ? "No tasks matched your current search and filters."
-                    : "No tasks available in this stage yet."}
-                </div>
-              )}
-            </Column>
-          ))}
-        </div>
+                  ) : null;
+                })()
+              : null}
+          </DragOverlay>
+        </DndContext>
       )}
 
       <TaskForm

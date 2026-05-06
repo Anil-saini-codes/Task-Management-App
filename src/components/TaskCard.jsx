@@ -1,5 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
+import { useDraggable } from "@dnd-kit/core";
+import { CSS } from "@dnd-kit/utilities";
 
 const badgeStyles = {
   low: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-200",
@@ -22,7 +24,14 @@ const statusOptions = [
   { value: "done", label: "Done" },
 ];
 
-const TaskCard = ({ task, onEdit, onMove, onDelete }) => {
+const TaskCard = ({
+  id,
+  task,
+  onEdit,
+  onMove,
+  onDelete,
+  isDragging = false,
+}) => {
   const isOverdue =
     task.dueDate &&
     new Date(task.dueDate) < new Date() &&
@@ -31,25 +40,57 @@ const TaskCard = ({ task, onEdit, onMove, onDelete }) => {
   const [statusOpen, setStatusOpen] = useState(false);
   const statusRef = useRef(null);
 
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    isDragging: isCardDragging,
+  } = useDraggable({
+    id,
+    disabled: isDragging || statusOpen,
+  });
+
+  const style = {
+    transform: CSS.Translate.toString(transform),
+  };
+
   useEffect(() => {
     const handler = (event) => {
       if (statusRef.current && !statusRef.current.contains(event.target)) {
         setStatusOpen(false);
       }
     };
-    window.addEventListener("mousedown", handler);
-    return () => window.removeEventListener("mousedown", handler);
+
+    window.addEventListener("pointerdown", handler);
+    window.addEventListener("touchstart", handler);
+
+    return () => {
+      window.removeEventListener("pointerdown", handler);
+      window.removeEventListener("touchstart", handler);
+    };
   }, []);
 
   return (
     <motion.article
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
       layout
       initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
+      animate={{
+        opacity: isCardDragging ? 0.5 : 1,
+        y: isCardDragging ? 0 : 0,
+      }}
       exit={{ opacity: 0, y: -16 }}
-      whileHover={{ y: -4 }}
+      whileHover={{ y: isCardDragging ? 0 : -4 }}
       transition={{ duration: 0.25 }}
-      className={`min-w-0 w-full overflow-visible rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-300 hover:shadow-xl hover:-translate-y-1 dark:border-slate-700 dark:bg-slate-800 ${isOverdue ? "ring-2 ring-rose-300 dark:ring-rose-500/50" : ""}`}
+      className={`min-w-0 w-full overflow-visible rounded-3xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-300 hover:shadow-xl dark:border-slate-700 dark:bg-slate-800 cursor-grab active:cursor-grabbing ${
+        isCardDragging
+          ? "shadow-2xl rotate-2 scale-105 z-50"
+          : "hover:-translate-y-1"
+      } ${isOverdue ? "ring-2 ring-rose-300 dark:ring-rose-500/50" : ""}`}
     >
       <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="min-w-0">
@@ -87,6 +128,7 @@ const TaskCard = ({ task, onEdit, onMove, onDelete }) => {
         >
           <button
             type="button"
+            onPointerDown={(event) => event.stopPropagation()}
             onClick={() => setStatusOpen((current) => !current)}
             className="w-full rounded-3xl border border-slate-700 bg-slate-950 px-4 py-3 text-left text-sm font-semibold text-slate-100 shadow-inner shadow-slate-950/40 transition hover:border-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
           >
@@ -119,6 +161,7 @@ const TaskCard = ({ task, onEdit, onMove, onDelete }) => {
                   <button
                     key={option.value}
                     type="button"
+                    onPointerDown={(event) => event.stopPropagation()}
                     onClick={() => {
                       onMove(task.id, option.value);
                       setStatusOpen(false);
@@ -139,6 +182,7 @@ const TaskCard = ({ task, onEdit, onMove, onDelete }) => {
         <div className="flex flex-wrap gap-2 justify-end">
           <button
             type="button"
+            onPointerDown={(event) => event.stopPropagation()}
             onClick={() => onEdit(task)}
             className="w-full rounded-2xl border border-slate-200 bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800 sm:w-auto"
           >
@@ -146,6 +190,7 @@ const TaskCard = ({ task, onEdit, onMove, onDelete }) => {
           </button>
           <button
             type="button"
+            onPointerDown={(event) => event.stopPropagation()}
             onClick={() => onDelete(task.id)}
             aria-label="Delete task"
             className="inline-flex h-12 items-center justify-center gap-2 rounded-2xl bg-rose-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-rose-700 active:scale-[0.98] sm:w-auto"
